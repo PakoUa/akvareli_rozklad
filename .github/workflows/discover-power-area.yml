@@ -1,1 +1,33 @@
+name: Розвідка Світломапи (одноразово)
 
+on:
+  workflow_dispatch:
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pip install playwright==1.56.0
+      - run: playwright install --with-deps chromium
+
+      - name: Розвідка
+        run: python scripts/discover_power_area.py
+
+      - name: Підсумок у вікно запуску
+        if: always()
+        run: |
+          if [ -f discovery/summary.md ]; then cat discovery/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Зберегти результати
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: discovery
+          path: discovery/
