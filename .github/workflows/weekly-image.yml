@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   update:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04   # Playwright 1.56 не підтримує нову ubuntu-latest (26.04)
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +37,7 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
+          CITY_TOKEN: ${{ secrets.CITY_TOKEN }}
           WORKER_URL: ${{ vars.WORKER_URL }}
         run: python scripts/update_week_chart.py
 
