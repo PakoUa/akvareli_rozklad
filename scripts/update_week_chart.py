@@ -37,6 +37,7 @@ BASE = (os.environ.get("WORKER_URL") or DEFAULT_URL).rstrip("/")
 API = (os.environ.get("TELEGRAM_API") or "https://api.telegram.org").rstrip("/")
 TOKEN = os.environ["BOT_TOKEN"]
 CHAT = os.environ["CHANNEL_ID"]
+CITY_TOKEN = os.environ.get("CITY_TOKEN", "")  # секрет для POST /city-push на воркері (дані міста для діаграми)
 
 
 def monday_of(d: dt.date) -> dt.date:
@@ -151,6 +152,19 @@ def edit(message_id: int, png: str, week: dt.date, live: bool = True) -> str:
     raise RuntimeError(f"editMessageMedia: {desc}")
 
 
+def city_step(browser) -> None:
+    """Бере свіжі дані міста зі Світломапи й надсилає воркеру ДО знімка діаграми. Збій не заважає діаграмі."""
+    if not CITY_TOKEN:
+        print("CITY_TOKEN не задано: дані міста не надсилаю")
+        return
+    try:
+        import city_stats
+        payload = city_stats.collect(browser)
+        print("дані міста надіслано воркеру:", city_stats.push(payload, BASE, CITY_TOKEN))
+    except Exception as e:
+        print("Дані міста не оновлено:", e)
+
+
 def load_state() -> dict:
     try:
         return json.loads(STATE.read_text(encoding="utf-8"))
@@ -173,6 +187,8 @@ def main() -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
+            city_step(browser)  # свіжі дані міста — перед знімком діаграми
+
             # новий тиждень: востаннє оновлюємо повідомлення минулого тижня готовою картинкою
             if state.get("message_id") and state.get("week") and state["week"] != cur.isoformat():
                 old = dt.date.fromisoformat(state["week"])
