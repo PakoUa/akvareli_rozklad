@@ -60,6 +60,20 @@ def classify(rows):
     return on, off, unk, order
 
 
+def group_pct(rows):
+    """Частка часу зі світлом за період для кожної групи (серед хвилин із відомим станом)."""
+    n = len(rows.get("ids") or [])
+    col = rows.get("groups") or [None] * n
+    acc = {}
+    for i in range(n):
+        g = col[i]
+        if isinstance(g, str) and re.fullmatch(r"\d{1,2}\.\d{1,2}", g):
+            a = acc.setdefault(g, [0, 0])
+            a[0] += rows["onMin"][i]
+            a[1] += rows["offMin"][i]
+    return {g: round(100 * o / (o + f), 1) for g, (o, f) in acc.items() if o + f > 0}
+
+
 def series_from_trend(trend, end):
     """Погодинні (або дрібніші) точки: [час центру інтервалу, % адрес зі світлом серед тих, що мають дані]."""
     if not trend or not trend.get("starts"):
@@ -96,11 +110,15 @@ def collect(browser):
     if on + off + unk == 0:
         raise RuntimeError(f"для «{CITY}» немає адрес у відповіді")
     series = series_from_trend(day.get("trend"), end)
+    pcts = group_pct(day.get("rows") or {})
+    for g in groups:
+        if g["g"] in pcts:
+            g["pct"] = pcts[g["g"]]
     avail = day.get("availPct")
     payload = {"name": CITY, "t": end, "on": on, "off": off, "unk": unk, "groups": groups, "series": series,
                "avail24": round(avail, 1) if isinstance(avail, (int, float)) else None}
     tr = day.get("trend") or {}
-    print(f"місто «{CITY}»: зі світлом {on}, без {off}, невідомо {unk} (вікно {minutes} хв); групи {[(g['g'], g['on'], g['off']) for g in groups]}; "
+    print(f"місто «{CITY}»: зі світлом {on}, без {off}, невідомо {unk} (вікно {minutes} хв); групи {[(g['g'], g['on'], g['off'], g.get('pct')) for g in groups]}; "
           f"тренд: unit={tr.get('unit')}, точок {len(tr.get('starts') or [])} → у графіку {len(series)}; доступність за добу {payload['avail24']}")
     return payload
 
