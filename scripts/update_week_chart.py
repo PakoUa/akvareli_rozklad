@@ -1,7 +1,8 @@
 """Тижнева діаграма «Світло за тиждень» у Telegram-каналі.
 
-Раз на тиждень (перший запуск після півночі понеділка) публікує нове повідомлення з картинкою поточного тижня
-і закріплює його, а решту запусків (кожні 30 хв) редагує це ж повідомлення, щоб картинка була актуальною.
+Раз на тиждень (перший запуск після 01:30 понеділка за Києвом, NEW_WEEK_AT) публікує нове повідомлення з картинкою
+поточного тижня БЕЗ ЗВУКУ і закріплює його, а решту запусків (кожні 15 хв) редагує це ж повідомлення, щоб картинка
+була актуальною. До 01:30 понеділка ще редагується повідомлення завершеного тижня.
 Коли починається новий тиждень, попереднє повідомлення востаннє оновлюється готовою картинкою завершеного
 тижня і відкріплюється.
 
@@ -15,7 +16,9 @@ state/week_chart.json: його комітить workflow.
   BOT_TOKEN, CHANNEL_ID   токен бота і канал (секрети)
   WORKER_URL              адреса воркера (за замовчуванням akvasvitlo-warn.pakoua.workers.dev)
   TELEGRAM_API            лише для тестів (за замовчуванням https://api.telegram.org)
-  TODAY                   лише для тестів: дата YYYY-MM-DD замість поточної
+  NEW_WEEK_AT             о котрій годині в понеділок за Києвом починається новий тиждень (HH:MM, за замовчуванням 01:30)
+  NOW                     лише для тестів: київський час YYYY-MM-DDTHH:MM замість поточного
+  TODAY                   лише для тестів: дата YYYY-MM-DD замість поточної (тоді час — 12:00)
 """
 import datetime as dt
 import json
@@ -37,7 +40,14 @@ BASE = (os.environ.get("WORKER_URL") or DEFAULT_URL).rstrip("/")
 API = (os.environ.get("TELEGRAM_API") or "https://api.telegram.org").rstrip("/")
 TOKEN = os.environ["BOT_TOKEN"]
 CHAT = os.environ["CHANNEL_ID"]
+NEW_WEEK_AT = os.environ.get("NEW_WEEK_AT") or "01:30"  # коли в понеділок публікуємо нове повідомлення (Київ)
 CITY_TOKEN = os.environ.get("CITY_TOKEN", "")  # секрет для POST /city-push на воркері (дані міста для діаграми)
+
+
+def week_day(now: dt.datetime) -> dt.date:
+    """Дата, за якою визначаємо тиждень: з понеділка 00:00 до NEW_WEEK_AT ще діє попередній тиждень."""
+    h, m = (int(x) for x in NEW_WEEK_AT.split(":"))
+    return (now - dt.timedelta(hours=h, minutes=m)).date()
 
 
 def monday_of(d: dt.date) -> dt.date:
@@ -131,7 +141,7 @@ def unpin(message_id: int) -> None:
 
 
 def send_new(png: str, week: dt.date) -> dict:
-    res = tg("sendPhoto", {"chat_id": CHAT, "caption": caption(week), "disable_notification": "true"}, png)
+    res = tg("sendPhoto", {"chat_id": CHAT, "caption": caption(week), "disable_notification": "true"}, png)  # без звуку
     if not res.get("ok"):
         raise RuntimeError(f"sendPhoto: {res.get('description')}")
     message_id = res["result"]["message_id"]
@@ -178,9 +188,13 @@ def save_state(state: dict) -> None:
 
 
 def main() -> int:
-    today = dt.date.fromisoformat(os.environ["TODAY"]) if os.environ.get("TODAY") \
-        else dt.datetime.now(ZoneInfo("Europe/Kyiv")).date()
-    cur = monday_of(today)
+    if os.environ.get("NOW"):
+        now = dt.datetime.fromisoformat(os.environ["NOW"])
+    elif os.environ.get("TODAY"):
+        now = dt.datetime.combine(dt.date.fromisoformat(os.environ["TODAY"]), dt.time(12, 0))
+    else:
+        now = dt.datetime.now(ZoneInfo("Europe/Kyiv")).replace(tzinfo=None)
+    cur = monday_of(week_day(now))
     state = load_state()
     old_id = None  # повідомлення минулого тижня: відкріпимо, коли опублікуємо нове
 
